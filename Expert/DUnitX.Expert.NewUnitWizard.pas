@@ -32,11 +32,7 @@ interface
 
 uses
   ToolsApi,
-  {$IFDEF USE_NS}
   VCL.Graphics;
-  {$ELSE}
-  Graphics;
-  {$ENDIF}
 
 type
   TDUnitXNewUnitWizard = class(TNotifierObject, IOTAWizard,
@@ -105,7 +101,7 @@ begin
                        TNewTestUnit.Create(WizardForm.CreateSetupTearDownMethods,
                                            WizardForm.CreateSampleMethods,
                                            WizardForm.TestFixtureClasaName ));
-      Project.AddFile(TestUnit.FileName,true);
+      Project.AddFile(TestUnit.FileName, true);
     end;
   finally
     WizardForm.Free;

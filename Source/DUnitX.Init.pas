@@ -50,18 +50,22 @@ implementation
 {$IFDEF DELPHI_XE3}
 
 uses
-  DUnitX.Exceptions;
+  DUnitX.Exceptions,
+  DUnitX.ServiceLocator,
+  DUnitX.Extensibility;
 
 procedure InitAssert;
 begin
   DUnitX.TestFramework.Assert.TestFailure := ETestFailure;
   DUnitX.TestFramework.Assert.TestPass := ETestPass;
+  DUnitX.TestFramework.Assert.TestIgnored := ETestIgnored;
 end;
 
 initialization
   InitAssert;
-  TDUnitXServiceLocator.DefaultContainer.RegisterType<IFixtureProvider,TDUnitXFixtureProvider>();
+  TDUnitXServiceLocator.DefaultContainer.RegisterType<IFixtureProvider, TDUnitXFixtureProvider>();
 
 {$ENDIF}
 
 end.
+

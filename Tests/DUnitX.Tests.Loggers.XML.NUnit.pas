@@ -26,128 +26,135 @@
 
 unit DUnitX.Tests.Loggers.XML.NUnit;
 
-
 interface
 
 {$I DUnitX.inc}
 
 uses
-  {$IFDEF USE_NS}
   System.Classes,
-  {$ELSE}
-  Classes,
-  {$ENDIF}
   DUnitX.TestFramework,
   DUnitX.Loggers.XML.NUnit;
 
-
 type
-  {$M+}
+{$M+}
   [TestFixture]
   TDUnitX_LoggerXMLNUnitTests = class
   public
+    [Test]
+    procedure FileLogger_Accepts_A_Bare_File_Name;
     [Test(false)]
     procedure OnTestingStarts_Fills_The_Start_Of_The_Stream_With_Header_Info;
-  //  [Test(false)]
-//    procedure OnTestingEnds_Fills_The_End_Of_The_Stream_With_Testing_Result_Info;
-{$IFDEF DELPHI_XE2_UP}
+    [Test]
+    procedure OnTestingEnds_Escapes_Category_Names;
+    //  [Test(false)]
+  //    procedure OnTestingEnds_Fills_The_End_Of_The_Stream_With_Testing_Result_Info;
+    [Test]
+    procedure OnTestingEnds_Writes_The_Assembly_Time_As_A_Duration;
     [Test(false)]
     procedure OnTestWarning_Adds_Warnings_To_Be_Written_Out_On_Next_Error;
     procedure OnTestWarning_Adds_Warnings_To_Be_Written_Out_On_Next_Success;
-{$ENDIF}
+    [Test]
+    procedure OnTestingEnds_Reports_An_Errored_Fixture_As_Failed;
+    [Test]
+    procedure OnTestingEnds_Counts_A_Leak_As_A_Failure_In_The_Header;
+    //#162: a passed test's message (Assert.Pass's, or what it logged) is written as NUnit 2.x writes it, a
+    //<reason><message> in its test-case; a passed test without one stays a self-closed element
+    [Test]
+    procedure OnTestingEnds_Writes_The_Message_Of_A_Passed_Test;
+  end;
+
+  [TestFixture]
+  TDUnitX_LoggerTextTests = class
+  public
+    [Test]
+    procedure Issue_List_Keeps_Names_With_Equals_And_Empty_Messages;
   end;
 
 implementation
 
 uses
-  {$IFDEF USE_NS}
   System.Rtti,
   System.SysUtils,
+  System.Generics.Collections,
   System.TimeSpan,
   System.DateUtils,
-  {$ELSE}
-  Rtti,
-  SysUtils,
-  TimeSpan,
-  DateUtils,
-  {$ENDIF}
-{$IFDEF DELPHI_XE2_UP}
   Delphi.Mocks,
-{$ENDIF}
   DUnitX.Generics,
+  DUnitX.FixtureResult,
+  DUnitX.InternalInterfaces,
+  DUnitX.Loggers.Text,
   DUnitX.RunResults;
 
 const
-  CRLF = #13#10;
+  CRLF              = #13#10;
 
-{ TDUnitX_LoggerXMLNUnit }
+  { TDUnitX_LoggerXMLNUnit }
 
-{
-procedure TDUnitX_LoggerXMLNUnitTests.OnTestingEnds_Fills_The_End_Of_The_Stream_With_Testing_Result_Info;
-var
-  logger : ITestLogger;
-  mockStream : TStringStream;
-  mockResults : TMock<ITestResults>;
+  {
+  procedure TDUnitX_LoggerXMLNUnitTests.OnTestingEnds_Fills_The_End_Of_The_Stream_With_Testing_Result_Info;
+  var
+    logger : ITestLogger;
+    mockStream : TStringStream;
+    mockResults : TMock<ITestResults>;
 
-  sExpectedEnding : string;
+    sExpectedEnding : string;
 
-  TempStartTime: TDateTime;
-  TempFinishTime: TDateTime;
-  StartTimeStr: string;
-  FinishTimeStr: string;
+    TempStartTime: TDateTime;
+    TempFinishTime: TDateTime;
+    StartTimeStr: string;
+    FinishTimeStr: string;
 
-begin
-  mockStream := TStringStream.Create('', TEncoding.UTF8);
+  begin
+    mockStream := TStringStream.Create('', TEncoding.UTF8);
 
-  mockResults := TMock<ITestResults>.Create;
-  mockResults.Setup.WillReturn(6).When.Count;
-  mockResults.Setup.WillReturn(3).When.FailureCount;
-  mockResults.Setup.WillReturn(1).When.ErrorCount;
-  mockResults.Setup.WillReturn(50).When.SuccessRate;
-    mockResults.Setup.WillReturn(3).When.IgnoredCount;
+    mockResults := TMock<ITestResults>.Create;
+    mockResults.Setup.WillReturn(6).When.Count;
+    mockResults.Setup.WillReturn(3).When.FailureCount;
+    mockResults.Setup.WillReturn(1).When.ErrorCount;
+    mockResults.Setup.WillReturn(50).When.SuccessRate;
+      mockResults.Setup.WillReturn(3).When.IgnoredCount;
 
-  TempStartTime := EncodeDateTime(2000, 2, 1, 11, 32, 50, 0);
-  TempFinishTime := EncodeDateTime(2000, 2, 28, 12, 34, 56, 0);
-  StartTimeStr := DateTimeToStr(TempStartTime);
-  FinishTimeStr := DateTimeToSTr(TempFinishTime);
+    TempStartTime := EncodeDateTime(2000, 2, 1, 11, 32, 50, 0);
+    TempFinishTime := EncodeDateTime(2000, 2, 28, 12, 34, 56, 0);
+    StartTimeStr := DateTimeToStr(TempStartTime);
+    FinishTimeStr := DateTimeToSTr(TempFinishTime);
 
+    mockResults.Setup.WillReturn(TempStartTime).When.StartTime;
+    mockResults.Setup.WillReturn(TempFinishTime).When.FinishTime;
+    mockResults.Setup.WillReturn(TValue.From<TTimeSpan>(TTimeSpan.FromMilliseconds(80129120))).When.TestDuration;
 
-  mockResults.Setup.WillReturn(TempStartTime).When.StartTime;
-  mockResults.Setup.WillReturn(TempFinishTime).When.FinishTime;
-  mockResults.Setup.WillReturn(TValue.From<TTimeSpan>(TTimeSpan.FromMilliseconds(80129120))).When.TestDuration;
+    logger := TDUnitXXMLNUnitLogger.Create(mockStream);
+    logger.OnTestingEnds(mockResults);
 
-  logger := TDUnitXXMLNUnitLogger.Create(mockStream);
-  logger.OnTestingEnds(mockResults);
+    sExpectedEnding :=  '<statistics>' + CRLF +
+                    Format('<stat name="tests" value="%d" />', [6]) + CRLF +
+                    Format('<stat name="failures" value="%d" />', [3]) + CRLF +
+                    Format('<stat name="errors" value="%d" />', [1]) + CRLF +
+                    Format('<stat name="ignored" value="%d" />', [3]) + CRLF +
+                    Format('<stat name="success-rate" value="%d%%" />', [50]) + CRLF +
+                    Format('<stat name="started-at" value="%s" />', [StartTimeStr]) + CRLF +
+                    Format('<stat name="finished-at" value="%s" />', [FinishTimeStr]) + CRLF +
+                    Format('<stat name="runtime" value="%1.3f"/>', [80129.120]) + CRLF +
+                    '</statistics>' + CRLF +
+                '</test-results>';
 
-  sExpectedEnding :=  '<statistics>' + CRLF +
-                  Format('<stat name="tests" value="%d" />', [6]) + CRLF +
-                  Format('<stat name="failures" value="%d" />', [3]) + CRLF +
-                  Format('<stat name="errors" value="%d" />', [1]) + CRLF +
-                  Format('<stat name="ignored" value="%d" />', [3]) + CRLF +
-                  Format('<stat name="success-rate" value="%d%%" />', [50]) + CRLF +
-                  Format('<stat name="started-at" value="%s" />', [StartTimeStr]) + CRLF +
-                  Format('<stat name="finished-at" value="%s" />', [FinishTimeStr]) + CRLF +
-                  Format('<stat name="runtime" value="%1.3f"/>', [80129.120]) + CRLF +
-                  '</statistics>' + CRLF +
-              '</test-results>';
-
-  Assert.AreEqual<string>(mockStream.DataString, sExpectedEnding);
-end;
- }
+    Assert.AreEqual<string>(mockStream.DataString, sExpectedEnding);
+  end;
+   }
 procedure TDUnitX_LoggerXMLNUnitTests.OnTestingStarts_Fills_The_Start_Of_The_Stream_With_Header_Info;
 var
-  sUnicodePreamble: string;
+  sUnicodePreamble : string;
   logger : ITestLogger;
   mockStream : TStringStream;
   sOnTestingStartsText : string;
-  sHeader: string;
-  sResults: string;
-  sAppName: string;
+  sHeader : string;
+  sResults : string;
+  sAppName : string;
   sExpectedResults : string;
   sExpectedAppName : string;
-  iPrevLastChar: Integer;
+  iPrevLastChar : Integer;
 const
-  EXPECTED_HEADER = '<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>';
+  EXPECTED_HEADER   = '<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>';
   EXPECTED_RESULTS_FORMAT_STR = '<test-results total="%d" notrun="%d" date="%s" time="%s" >';
   EXPECTED_APP_NAME_FORMAT_STR = '<application name="%s" />';
 begin
@@ -161,10 +168,10 @@ begin
   //Expected results
   //TODO: Fix this dangerous tests around "NOW"
   sExpectedResults := Format(EXPECTED_RESULTS_FORMAT_STR,
-                         [40, 40 - 30, DateToStr(Now), TimeToStr(Now)]);
+    [40, 40 - 30, DateToStr(Now), TimeToStr(Now)]);
 
   sExpectedAppName := Format(EXPECTED_APP_NAME_FORMAT_STR,
-                         [ExtractFileName(ParamStr(0))]);
+    [ExtractFileName(ParamStr(0))]);
 
   iPrevLastChar := 0;
   //Check the preamble
@@ -189,7 +196,71 @@ begin
   Assert.AreEqual(sAppName, sExpectedAppName);
 end;
 
-{$IFDEF DELPHI_XE2_UP}
+procedure TDUnitX_LoggerXMLNUnitTests.OnTestingEnds_Writes_The_Assembly_Time_As_A_Duration;
+var
+  logger : ITestLogger;
+  stream : TStringStream;
+  categories : TList<string>;
+  sTime : string;
+  mockFixture : TMock<ITestFixtureInfo>;
+  mockTest : TMock<ITestInfo>;
+  mockResult : TMock<ITestResult>;
+  runResults : TDUnitXRunResults;
+  runResultsIntf : IRunResults;
+  context : ITestExecuteContext;
+  fixtureResult : IFixtureResult;
+  xml : string;
+  invariant : TFormatSettings;
+begin
+  categories := TList<string>.Create;
+  stream := TStringStream.Create('', TEncoding.UTF8);
+  try
+    mockFixture := TMock<ITestFixtureInfo>.Create;
+    mockFixture.Setup.WillReturn('AFixture').When.Name;
+    mockFixture.Setup.WillReturn('My.Namespace').When.NameSpace;
+    mockFixture.Setup.WillReturn('My.Namespace.AFixture').When.FullName;
+    mockFixture.Setup.WillReturn(TValue.From<TClass>(TStringList)).When.TestClass;
+    mockFixture.Setup.WillReturn(TValue.From<TList<string>>(categories)).When.Categories;
+
+    mockTest := TMock<ITestInfo>.Create;
+    mockTest.Setup.WillReturn('ATest').When.Name;
+    mockTest.Setup.WillReturn('My.Namespace.AFixture.ATest').When.FullName;
+    mockTest.Setup.WillReturn(TValue.From<TList<string>>(categories)).When.Categories;
+    mockTest.Setup.WillReturn(mockFixture.InstanceAsValue).When.Fixture;
+
+    mockResult := TMock<ITestResult>.Create;
+    mockResult.Setup.WillReturn(TValue.From<TTestResultType>(TTestResultType.Failure)).When.ResultType;
+    mockResult.Setup.WillReturn(mockTest.InstanceAsValue).When.Test;
+    mockResult.Setup.WillReturn(TValue.From<TTimeSpan>(TTimeSpan.FromMilliseconds(0))).When.Duration;
+    mockResult.Setup.WillReturn('result message').When.Message;
+    mockResult.Setup.WillReturn('result stack').When.StackTrace;
+
+    runResults := TDUnitXRunResults.Create;
+    runResultsIntf := runResults;
+    context := runResults;
+    fixtureResult := TDUnitXFixtureResult.Create(nil, mockFixture.Instance);
+    context.RecordFixture(fixtureResult);
+    context.RecordResult(fixtureResult, mockResult.Instance);
+    context.RollupResults;
+
+    logger := TDUnitXXMLNUnitLogger.Create(stream);
+    logger.OnTestingEnds(runResultsIntf);
+    xml := stream.DataString;
+
+    xml := Copy(xml, Pos('<test-suite type="Assembly"', xml), MaxInt);
+    Assert.IsTrue(xml <> '', stream.DataString);
+    sTime := Copy(xml, Pos('time="', xml) + Length('time="'), MaxInt);
+    sTime := Copy(sTime, 1, Pos('"', sTime) - 1);
+    invariant := TFormatSettings.Create;
+    invariant.DecimalSeparator := '.';
+    Assert.AreEqual(Format('%.3f', [runResultsIntf.Duration.TotalSeconds], invariant), sTime);
+  finally
+    logger := nil;
+    stream.Free;
+    categories.Free;
+  end;
+end;
+
 procedure TDUnitX_LoggerXMLNUnitTests.OnTestWarning_Adds_Warnings_To_Be_Written_Out_On_Next_Error;
 var
   logger : ITestLogger;
@@ -197,10 +268,10 @@ var
   mockWarning : TMock<ITestResult>;
   mockFixture : TMock<ITestFixtureInfo>;
   mockTest : TMock<ITestInfo>;
-  mockError: TMock<ITestError>;
+  mockError : TMock<ITestError>;
 
   sExceptedWarning : string;
-  iPositionOfWarning: Integer;
+  iPositionOfWarning : Integer;
 begin
   //Mocks
   mockStream := TStringStream.Create('', TEncoding.UTF8);
@@ -243,10 +314,10 @@ var
   mockStream : TStringStream;
   mockWarning : TMock<ITestResult>;
   mockTest : TMock<ITestInfo>;
-  mockSuccess: TMock<ITestError>;
+  mockSuccess : TMock<ITestError>;
 
   sExceptedWarning : string;
-  iPositionOfWarning: Integer;
+  iPositionOfWarning : Integer;
 begin
   //Mocks
   mockStream := TStringStream.Create('', TEncoding.UTF8);
@@ -274,9 +345,329 @@ begin
   Assert.IsTrue(iPositionOfWarning > 0);
   Assert.AreEqual(Copy(mockStream.DataString, iPositionOfWarning, Length(sExceptedWarning)), sExceptedWarning);
 end;
-{$ENDIF}
+
+procedure TDUnitX_LoggerXMLNUnitTests.OnTestingEnds_Escapes_Category_Names;
+var
+  logger : ITestLogger;
+  stream : TStringStream;
+  categories : TList<string>;
+  testCategories : TList<string>;
+  mockFixture : TMock<ITestFixtureInfo>;
+  mockTest : TMock<ITestInfo>;
+  mockResult : TMock<ITestResult>;
+  runResults : TDUnitXRunResults;
+  runResultsIntf : IRunResults;
+  context : ITestExecuteContext;
+  fixtureResult : IFixtureResult;
+  xml : string;
+begin
+  categories := TList<string>.Create;
+  testCategories := TList<string>.Create;
+  testCategories.Add('Slow & Steady');
+  stream := TStringStream.Create('', TEncoding.UTF8);
+  try
+    mockFixture := TMock<ITestFixtureInfo>.Create;
+    mockFixture.Setup.WillReturn('AFixture').When.Name;
+    mockFixture.Setup.WillReturn('My.Namespace').When.NameSpace;
+    mockFixture.Setup.WillReturn('My.Namespace.AFixture').When.FullName;
+    mockFixture.Setup.WillReturn(TValue.From<TClass>(TStringList)).When.TestClass;
+    mockFixture.Setup.WillReturn(TValue.From<TList<string>>(categories)).When.Categories;
+
+    mockTest := TMock<ITestInfo>.Create;
+    mockTest.Setup.WillReturn('ATest').When.Name;
+    mockTest.Setup.WillReturn('My.Namespace.AFixture.ATest').When.FullName;
+    mockTest.Setup.WillReturn(TValue.From<TList<string>>(testCategories)).When.Categories;
+    mockTest.Setup.WillReturn(mockFixture.InstanceAsValue).When.Fixture;
+
+    mockResult := TMock<ITestResult>.Create;
+    mockResult.Setup.WillReturn(TValue.From<TTestResultType>(TTestResultType.Failure)).When.ResultType;
+    mockResult.Setup.WillReturn(mockTest.InstanceAsValue).When.Test;
+    mockResult.Setup.WillReturn(TValue.From<TTimeSpan>(TTimeSpan.FromMilliseconds(0))).When.Duration;
+    mockResult.Setup.WillReturn('result message').When.Message;
+    mockResult.Setup.WillReturn('result stack').When.StackTrace;
+
+    runResults := TDUnitXRunResults.Create;
+    runResultsIntf := runResults;
+    context := runResults;
+    fixtureResult := TDUnitXFixtureResult.Create(nil, mockFixture.Instance);
+    context.RecordFixture(fixtureResult);
+    context.RecordResult(fixtureResult, mockResult.Instance);
+    context.RollupResults;
+
+    logger := TDUnitXXMLNUnitLogger.Create(stream);
+    logger.OnTestingEnds(runResultsIntf);
+    xml := stream.DataString;
+
+    Assert.Contains(xml, '<category name="Slow &amp; Steady" />');
+  finally
+    logger := nil;
+    stream.Free;
+    testCategories.Free;
+    categories.Free;
+  end;
+end;
+
+procedure TDUnitX_LoggerXMLNUnitTests.OnTestingEnds_Reports_An_Errored_Fixture_As_Failed;
+var
+  logger : ITestLogger;
+  stream : TStringStream;
+  categories : TList<string>;
+  mockFixture : TMock<ITestFixtureInfo>;
+  mockTest : TMock<ITestInfo>;
+  mockError : TMock<ITestResult>;
+  runResults : TDUnitXRunResults;
+  runResultsIntf : IRunResults;
+  context : ITestExecuteContext;
+  fixtureResult : IFixtureResult;
+begin
+  categories := TList<string>.Create;
+  stream := TStringStream.Create('', TEncoding.UTF8);
+  try
+    mockFixture := TMock<ITestFixtureInfo>.Create;
+    mockFixture.Setup.WillReturn('ErroredFixture').When.Name;
+    mockFixture.Setup.WillReturn('My.Namespace').When.NameSpace;
+    mockFixture.Setup.WillReturn('My.Namespace.ErroredFixture').When.FullName;
+    mockFixture.Setup.WillReturn(TValue.From<TClass>(TStringList)).When.TestClass;
+    mockFixture.Setup.WillReturn(TValue.From<TList<string>>(categories)).When.Categories;
+
+    mockTest := TMock<ITestInfo>.Create;
+    mockTest.Setup.WillReturn('ATest').When.Name;
+    mockTest.Setup.WillReturn('My.Namespace.ErroredFixture.ATest').When.FullName;
+    mockTest.Setup.WillReturn(TValue.From<TList<string>>(categories)).When.Categories;
+    mockTest.Setup.WillReturn(mockFixture.InstanceAsValue).When.Fixture;
+
+    mockError := TMock<ITestResult>.Create;
+    mockError.Setup.WillReturn(TValue.From<TTestResultType>(TTestResultType.Error)).When.ResultType;
+    mockError.Setup.WillReturn(mockTest.InstanceAsValue).When.Test;
+    mockError.Setup.WillReturn(TValue.From<TTimeSpan>(TTimeSpan.FromMilliseconds(0))).When.Duration;
+    mockError.Setup.WillReturn('error message').When.Message;
+    mockError.Setup.WillReturn('error stack').When.StackTrace;
+
+    runResults := TDUnitXRunResults.Create;
+    runResultsIntf := runResults;
+    context := runResults;
+    fixtureResult := TDUnitXFixtureResult.Create(nil, mockFixture.Instance);
+    context.RecordFixture(fixtureResult);
+    context.RecordResult(fixtureResult, mockError.Instance);
+    context.RollupResults;
+
+    logger := TDUnitXXMLNUnitLogger.Create(stream);
+    logger.OnTestingEnds(runResultsIntf);
+
+    Assert.Contains(stream.DataString, 'name="ErroredFixture" executed="True" result="Failure" success="False"');
+  finally
+    logger := nil;
+    stream.Free;
+    categories.Free;
+  end;
+end;
+
+procedure TDUnitX_LoggerXMLNUnitTests.OnTestingEnds_Counts_A_Leak_As_A_Failure_In_The_Header;
+var
+  logger : ITestLogger;
+  stream : TStringStream;
+  categories : TList<string>;
+  mockFixture : TMock<ITestFixtureInfo>;
+  mockTest : TMock<ITestInfo>;
+  mockResult : TMock<ITestResult>;
+  runResults : TDUnitXRunResults;
+  runResultsIntf : IRunResults;
+  context : ITestExecuteContext;
+  fixtureResult : IFixtureResult;
+  xml : string;
+begin
+  categories := TList<string>.Create;
+  stream := TStringStream.Create('', TEncoding.UTF8);
+  try
+    mockFixture := TMock<ITestFixtureInfo>.Create;
+    mockFixture.Setup.WillReturn('AFixture').When.Name;
+    mockFixture.Setup.WillReturn('My.Namespace').When.NameSpace;
+    mockFixture.Setup.WillReturn('My.Namespace.AFixture').When.FullName;
+    mockFixture.Setup.WillReturn(TValue.From<TClass>(TStringList)).When.TestClass;
+    mockFixture.Setup.WillReturn(TValue.From<TList<string>>(categories)).When.Categories;
+
+    mockTest := TMock<ITestInfo>.Create;
+    mockTest.Setup.WillReturn('ATest').When.Name;
+    mockTest.Setup.WillReturn('My.Namespace.AFixture.ATest').When.FullName;
+    mockTest.Setup.WillReturn(TValue.From<TList<string>>(categories)).When.Categories;
+    mockTest.Setup.WillReturn(mockFixture.InstanceAsValue).When.Fixture;
+
+    mockResult := TMock<ITestResult>.Create;
+    mockResult.Setup.WillReturn(TValue.From<TTestResultType>(TTestResultType.MemoryLeak)).When.ResultType;
+    mockResult.Setup.WillReturn(mockTest.InstanceAsValue).When.Test;
+    mockResult.Setup.WillReturn(TValue.From<TTimeSpan>(TTimeSpan.FromMilliseconds(0))).When.Duration;
+    mockResult.Setup.WillReturn('result message').When.Message;
+    mockResult.Setup.WillReturn('result stack').When.StackTrace;
+
+    runResults := TDUnitXRunResults.Create;
+    runResultsIntf := runResults;
+    context := runResults;
+    fixtureResult := TDUnitXFixtureResult.Create(nil, mockFixture.Instance);
+    context.RecordFixture(fixtureResult);
+    context.RecordResult(fixtureResult, mockResult.Instance);
+    context.RollupResults;
+
+    logger := TDUnitXXMLNUnitLogger.Create(stream);
+    logger.OnTestingEnds(runResultsIntf);
+    xml := stream.DataString;
+
+    xml := Copy(xml, Pos('<test-results ', xml), MaxInt);
+    xml := Copy(xml, 1, Pos('>', xml));
+    Assert.Contains(xml, 'errors="0" failures="1"');
+  finally
+    logger := nil;
+    stream.Free;
+    categories.Free;
+  end;
+end;
+
+procedure TDUnitX_LoggerXMLNUnitTests.FileLogger_Accepts_A_Bare_File_Name;
+const
+  BARE_FILE_NAME = 'dunitx-nunit-bare-file-name-test.xml';
+var
+  oldDir : string;
+begin
+  //A file name with no directory part must not make the logger call ForceDirectories('')
+  oldDir := GetCurrentDir;
+  SetCurrentDir(GetEnvironmentVariable('TEMP'));
+  try
+    Assert.WillNotRaiseAny(
+      procedure
+      var
+        logger : ITestLogger;
+      begin
+        logger := TDUnitXXMLNUnitFileLogger.Create(BARE_FILE_NAME);
+      end);
+    Assert.IsTrue(FileExists(BARE_FILE_NAME), 'The log file was not created in the current directory');
+  finally
+    DeleteFile(BARE_FILE_NAME);
+    SetCurrentDir(oldDir);
+  end;
+end;
+
+procedure TDUnitX_LoggerXMLNUnitTests.OnTestingEnds_Writes_The_Message_Of_A_Passed_Test;
+var
+  logger : ITestLogger;
+  stream : TStringStream;
+  noCategories : TList<string>;
+  mockFixture : TMock<ITestFixtureInfo>;
+  mockTestA : TMock<ITestInfo>;
+  mockTestB : TMock<ITestInfo>;
+  mockPassA : TMock<ITestResult>;
+  mockPassB : TMock<ITestResult>;
+  runResults : TDUnitXRunResults;
+  runResultsIntf : IRunResults;
+  context : ITestExecuteContext;
+  fixtureResult : IFixtureResult;
+  xml : string;
+  caseA : string;
+  caseB : string;
+begin
+  noCategories := TList<string>.Create;
+  stream := TStringStream.Create('', TEncoding.UTF8);
+  try
+    mockFixture := TMock<ITestFixtureInfo>.Create;
+    mockFixture.Setup.WillReturn('PassFixture').When.Name;
+    mockFixture.Setup.WillReturn('My.Namespace').When.NameSpace;
+    mockFixture.Setup.WillReturn('My.Namespace.PassFixture').When.FullName;
+    mockFixture.Setup.WillReturn(TValue.From<TClass>(TStringList)).When.TestClass;
+    mockFixture.Setup.WillReturn(TValue.From<TList<string>>(noCategories)).When.Categories;
+
+    mockTestA := TMock<ITestInfo>.Create;
+    mockTestA.Setup.WillReturn('PassWithMessage').When.Name;
+    mockTestA.Setup.WillReturn('My.Namespace.PassFixture.PassWithMessage').When.FullName;
+    mockTestA.Setup.WillReturn(TValue.From<TList<string>>(noCategories)).When.Categories;
+    mockTestA.Setup.WillReturn(mockFixture.InstanceAsValue).When.Fixture;
+    mockTestB := TMock<ITestInfo>.Create;
+    mockTestB.Setup.WillReturn('PassQuietly').When.Name;
+    mockTestB.Setup.WillReturn('My.Namespace.PassFixture.PassQuietly').When.FullName;
+    mockTestB.Setup.WillReturn(TValue.From<TList<string>>(noCategories)).When.Categories;
+    mockTestB.Setup.WillReturn(mockFixture.InstanceAsValue).When.Fixture;
+
+    mockPassA := TMock<ITestResult>.Create;
+    mockPassA.Setup.WillReturn(TValue.From<TTestResultType>(TTestResultType.Pass)).When.ResultType;
+    mockPassA.Setup.WillReturn(mockTestA.InstanceAsValue).When.Test;
+    mockPassA.Setup.WillReturn(TValue.From<TTimeSpan>(TTimeSpan.FromMilliseconds(0))).When.Duration;
+    mockPassA.Setup.WillReturn('passed with a message').When.Message;
+    mockPassA.Setup.WillReturn('').When.StackTrace;
+    mockPassB := TMock<ITestResult>.Create;
+    mockPassB.Setup.WillReturn(TValue.From<TTestResultType>(TTestResultType.Pass)).When.ResultType;
+    mockPassB.Setup.WillReturn(mockTestB.InstanceAsValue).When.Test;
+    mockPassB.Setup.WillReturn(TValue.From<TTimeSpan>(TTimeSpan.FromMilliseconds(0))).When.Duration;
+    mockPassB.Setup.WillReturn('').When.Message;
+    mockPassB.Setup.WillReturn('').When.StackTrace;
+
+    runResults := TDUnitXRunResults.Create;
+    runResultsIntf := runResults;
+    context := runResults;
+    fixtureResult := TDUnitXFixtureResult.Create(nil, mockFixture.Instance);
+    context.RecordFixture(fixtureResult);
+    context.RecordResult(fixtureResult, mockPassA.Instance);
+    context.RecordResult(fixtureResult, mockPassB.Instance);
+    context.RollupResults;
+
+    logger := TDUnitXXMLNUnitLogger.Create(stream);
+    logger.OnTestingEnds(runResultsIntf);
+    xml := stream.DataString;
+
+    caseA := Copy(xml, Pos('<test-case name="PassWithMessage"', xml), MaxInt);
+    caseA := Copy(caseA, 1, Pos('</test-case>', caseA));
+    Assert.Contains(caseA, '<reason>', False, 'the passed test with a message has a reason: ' + caseA);
+    Assert.Contains(caseA, 'passed with a message', False, 'its message: ' + caseA);
+    //The quiet pass's own element is self-closed, whatever order the results are written in
+    caseB := Copy(xml, Pos('<test-case name="PassQuietly"', xml), MaxInt);
+    caseB := Copy(caseB, 1, Pos('>', caseB));
+    Assert.EndsWith('/>', caseB, False, 'the quiet pass is self-closed: ' + caseB);
+  finally
+    logger := nil;
+    stream.Free;
+    noCategories.Free;
+  end;
+end;
+
+procedure TDUnitX_LoggerTextTests.Issue_List_Keeps_Names_With_Equals_And_Empty_Messages;
+var
+  logger : ITestLogger;
+  stream : TStringStream;
+  mockTestA : TMock<ITestInfo>;
+  mockTestB : TMock<ITestInfo>;
+  mockFailure : TMock<ITestError>;
+  mockIgnored : TMock<ITestResult>;
+  runResults : IRunResults;
+  text : string;
+begin
+  stream := TStringStream.Create('', TEncoding.UTF8);
+  try
+    mockTestA := TMock<ITestInfo>.Create;
+    mockTestA.Setup.WillReturn('Fixture.Test(a=b)').When.FullName;
+    mockTestB := TMock<ITestInfo>.Create;
+    mockTestB.Setup.WillReturn('Fixture.Other').When.FullName;
+
+    mockFailure := TMock<ITestError>.Create;
+    mockFailure.Setup.WillReturn(mockTestA.InstanceAsValue).When.Test;
+    mockFailure.Setup.WillReturn('x=y').When.Message;
+    mockIgnored := TMock<ITestResult>.Create;
+    mockIgnored.Setup.WillReturn(mockTestB.InstanceAsValue).When.Test;
+    mockIgnored.Setup.WillReturn('').When.Message;
+
+    runResults := TDUnitXRunResults.Create;
+    logger := TDunitXTextLogger.Create(stream);
+    logger.OnTestFailure(0, mockFailure.Instance);
+    logger.OnTestIgnored(0, mockIgnored.Instance);
+    logger.OnTestingEnds(runResults);
+    text := stream.DataString;
+
+    Assert.Contains(text, '1 Fixture.Test(a=b)', False, 'a test name containing = was split');
+    Assert.Contains(text, 'x=y', False, 'the message was lost');
+    Assert.Contains(text, '2 Fixture.Other', False, 'an issue with an empty message was dropped');
+  finally
+    logger := nil;
+    stream.Free;
+  end;
+end;
 
 initialization
   TDUnitX.RegisterTestFixture(TDUnitX_LoggerXMLNUnitTests);
+  TDUnitX.RegisterTestFixture(TDUnitX_LoggerTextTests);
 end.
 
